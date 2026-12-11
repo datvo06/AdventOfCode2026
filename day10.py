@@ -1,6 +1,6 @@
 from collections import deque
 from typing import Optional
-from functools import lru_cache
+from heapq import heappop, heappush
 # Navigate 
 # regions separated by blank lines
 # path: ., crystal: #, robots: @, shelters: S
@@ -87,47 +87,70 @@ print(c)
 
 # Let's start with just BFS, simple
 d_map = {'U': (-1, 0), 'D': (1, 0), 'L': (0, -1), 'R': (0, 1)}
-@lru_cache(maxsize=None)
-def shortest_path_boardcast(idx):
-    global new_cache
+
+def shortest_broadcast(idx):
+    grid = regions[idx]
+    m, n = len(grid), len(grid[0])
+    start = tuple(sorted(all_r_pos[idx]))
+    shelters = set(all_S_pos[idx])
+
+    # reddit reading, first calculate the inverse direction from shelter to all poss
+    dist = {p: 0 for p in shelters}
+    q = deque(shelters)
+    while q:
+        y, x = q.popleft()
+        for dy, dx in d_map.values():
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < m and 0 <= nx < n and grid[ny][nx] != '#':
+                if (ny, nx) not in dist:
+                    dist[ny, nx] = dist[y, x] + 1
+                    q.append((ny, nx))
+
+    if any(p not in dist for p in start):
+        return float('inf')
 
     def step(poss, d):
         dy, dx = d_map[d]
         front_first = reversed(poss) if d in ('D', 'R') else poss
-        seen = set()
-
+        occupied = set()
         for y, x in front_first:
-            ny, nx = y + dy, x + dx
-            if (0 <= ny < m and 0 <= nx < n
-                    and regions[idx][ny][nx] != '#'
-                    and (ny, nx) not in seen):
-                seen.add((ny, nx))
+            target = (y + dy, x + dx)
+            if target in dist and target not in occupied:
+                occupied.add(target)
             else:
-                seen.add((y, x))
+                occupied.add((y, x))
+        return tuple(sorted(occupied))
 
-        return tuple(sorted(seen))
-    q = deque([tuple(sorted(all_r_pos[idx]))])
-    visited = set([q[0]])
-    m, n = len(regions[idx]), len(regions[idx][0])
-    depth = 0
-    shelters = set(all_S_pos[idx])
-    while q:
-        for _ in range(len(q)):
-            poss = q.popleft()
-            if all(p in shelters for p in poss):
-                return depth
-            for d in d_map:
-                new_poss = step(poss, d)
-                if new_poss in visited:
-                    continue
-                visited.add(new_poss)
-                q.append(new_poss)
-        depth += 1
+    def remaining(poss):
+        return max((dist[p] for p in poss), default=0)
+
+    best_depth = {start: 0}
+    # At equal priority, try the state with fewer estimated moves remaining.
+    h = remaining(start)
+    heap = [(h, h, 0, start)]
+
+    while heap:
+        _, h, depth, poss = heappop(heap)
+        if depth != best_depth[poss]:
+            continue
+        if h == 0:
+            return depth
+
+        next_depth = depth + 1
+        for d in d_map:
+            nxt = step(poss, d)
+            if next_depth >= best_depth.get(nxt, float('inf')):
+                continue
+            best_depth[nxt] = next_depth
+            h = remaining(nxt)
+            heappush(heap, (next_depth + h, h, next_depth, nxt))
+
     return float('inf')
 
+
 tot_cost = 1
-for idx, region in enumerate(regions):
-    cost = shortest_path_boardcast(idx)
+for idx in range(len(regions)):
+    cost = shortest_broadcast(idx)
     print(cost)
     tot_cost *= cost
 print(tot_cost)
